@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Management | SwiftPOS SL</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/dexie/dist/dexie.js"></script>
+    <style>
+        .page { display: none; }
+        .page.active { display: block; animation: fadeIn 0.2s ease; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        .nav-active { background: #4f46e5; color: white !important; }
+        .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 1000; align-items: center; justify-content: center; backdrop-filter: blur(4px); }
+        .modal.active { display: flex; }
+        @media print { .no-print { display: none !important; } #receipt-print { display: block !important; } }
+    </style>
+</head>
+<body class="bg-slate-50 flex flex-col lg:flex-row h-screen overflow-hidden">
+
+    <aside class="no-print w-full lg:w-72 bg-white border-r flex flex-col h-auto lg:h-full z-50">
+        <div class="p-6 flex justify-between items-center lg:block">
+            <div>
+                <img id="sideLogo" src="" class="h-8 mb-2 hidden">
+                <h1 id="sideShopName" class="text-xl font-black text-slate-800">SwiftPOS</h1>
+                <p class="text-[10px] font-bold text-indigo-500 uppercase tracking-widest">Enterprise v3</p>
+            </div>
+            <button class="lg:hidden text-2xl" onclick="document.getElementById('mobileMenu').classList.toggle('hidden')">☰</button>
+        </div>
+        
+        <nav id="mobileMenu" class="hidden lg:flex flex-1 flex-col px-4 space-y-1 overflow-y-auto pb-4">
+            <div id="navLinks" class="space-y-1"></div>
+            <div class="mt-auto pt-6 border-t">
+                <div class="flex items-center gap-3 px-4 mb-4">
+                    <div class="w-10 h-10 rounded-full bg-indigo-600 text-white flex items-center justify-center font-bold" id="userInitial"></div>
+                    <div class="truncate">
+                        <p id="userFullName" class="text-xs font-black text-slate-800"></p>
+                        <p class="text-[9px] uppercase font-bold text-slate-400">Online</p>
+                    </div>
+                </div>
+                <button onclick="confirmAction('Log out of system?', () => window.location.href='index.html')" class="w-full p-4 bg-rose-50 text-rose-500 rounded-2xl font-bold text-xs hover:bg-rose-100">LOGOUT</button>
+            </div>
+        </nav>
+    </aside>
+
+    <main class="flex-1 overflow-y-auto p-4 md:p-10">
+        
+        <section id="dashboard" class="page">
+            <h2 class="text-2xl font-black mb-6">Business Dashboard</h2>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 mb-10">
+                <div class="bg-indigo-600 p-8 rounded-[2.5rem] text-white shadow-xl">
+                    <p class="text-[10px] font-bold uppercase opacity-60">Sales Today</p>
+                    <h3 id="dashTotal" class="text-3xl font-black">Rs. 0</h3>
+                </div>
+                <div class="bg-white p-8 rounded-[2.5rem] border">
+                    <p class="text-[10px] font-bold uppercase text-slate-400">Total Items</p>
+                    <h3 id="dashItems" class="text-3xl font-black text-slate-800">0</h3>
+                </div>
+                <div class="bg-white p-8 rounded-[2.5rem] border">
+                    <p class="text-[10px] font-bold uppercase text-slate-400">Active Staff</p>
+                    <h3 id="dashUsers" class="text-3xl font-black text-slate-800">0</h3>
+                </div>
+            </div>
+        </section>
+
+        <section id="billing" class="page">
+            <div class="flex flex-col md:flex-row justify-between gap-4 mb-6">
+                <h2 class="text-2xl font-black">Terminal</h2>
+                <div class="flex gap-2">
+                    <input type="text" id="billRecall" placeholder="Bill No" class="p-2 border rounded-lg text-xs w-24">
+                    <button onclick="recallBill()" class="bg-slate-800 text-white px-4 rounded-lg text-xs">Load</button>
+                </div>
+            </div>
+            <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
+                <div class="xl:col-span-2">
+                    <input type="text" id="posSearch" onkeyup="renderPOS()" placeholder="Search Name or Code..." class="w-full p-4 bg-white border rounded-2xl shadow-sm outline-none focus:ring-2 ring-indigo-500">
+                    <div id="posGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 mt-4"></div>
+                </div>
+                <div class="bg-white p-6 rounded-[2rem] shadow-xl border h-fit">
+                    <h3 class="font-black border-b pb-2 mb-4">Cart</h3>
+                    <div id="cartItems" class="space-y-3 mb-6 max-h-60 overflow-y-auto"></div>
+                    <div class="space-y-2 border-t pt-4">
+                        <div class="flex justify-between text-xl font-black text-indigo-600">
+                            <span>Total</span><span id="posTotal">Rs. 0</span>
+                        </div>
+                    </div>
+                    <button onclick="confirmAction('Complete Sale?', processSale)" class="w-full bg-indigo-600 text-white py-4 rounded-2xl font-black mt-4 shadow-lg active:scale-95 transition">PAY & PRINT</button>
+                </div>
+            </div>
+        </section>
+
+        <section id="stock_check" class="page">
+            <h2 class="text-2xl font-black mb-6">Stock Inquiry</h2>
+            <div class="max-w-md bg-white p-8 rounded-[2rem] border shadow-sm">
+                <select id="checkItemSelect" onchange="showLevel()" class="w-full p-4 bg-slate-50 border rounded-xl font-bold"></select>
+                <div id="levelBox" class="mt-10 text-center hidden">
+                    <p class="text-xs font-bold text-slate-400">QUANTITY ON HAND</p>
+                    <h1 id="levelVal" class="text-6xl font-black text-indigo-600 mt-2">0</h1>
+                </div>
+            </div>
+        </section>
+
+        <section id="items" class="page">
+            <div class="flex justify-between items-center mb-6">
+                <h2 class="text-2xl font-black">Item Management</h2>
+                <button onclick="openItemModal()" class="bg-indigo-600 text-white px-6 py-2 rounded-xl font-bold text-sm">+ Add New</button>
+            </div>
+            <div class="bg-white rounded-2xl border overflow-x-auto">
+                <table class="w-full text-left min-w-[600px]">
+                    <thead class="bg-slate-50 border-b text-[10px] font-black uppercase text-slate-400">
+                        <tr><th class="p-4">Code</th><th>Name</th><th>Retail</th><th>Stock</th><th>Action</th></tr>
+                    </thead>
+                    <tbody id="itemTable"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <section id="price" class="page">
+            <h2 class="text-2xl font-black mb-6">Price Management</h2>
+            <div class="bg-white rounded-2xl border overflow-x-auto">
+                <table class="w-full text-left min-w-[600px]">
+                    <thead class="bg-slate-50 border-b text-[10px] font-black uppercase text-slate-400">
+                        <tr><th class="p-4">Name</th><th>Retail (Rs)</th><th>Wholesale (Rs)</th><th>Action</th></tr>
+                    </thead>
+                    <tbody id="priceTable"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <section id="stock_ctrl" class="page">
+            <h2 class="text-2xl font-black mb-6">Stock Control</h2>
+            <div class="max-w-lg bg-white p-8 rounded-[2rem] border">
+                <div class="space-y-4">
+                    <select id="ctrlItem" class="w-full p-4 border rounded-xl font-bold bg-slate-50"></select>
+                    <input type="number" id="ctrlQty" placeholder="Adjustment (+ or -)" class="w-full p-4 border rounded-xl font-bold">
+                    <button onclick="confirmAction('Update Stock?', saveStockCtrl)" class="w-full bg-slate-800 text-white py-4 rounded-xl font-bold">APPLY CHANGES</button>
+                </div>
+            </div>
+        </section>
+
+        <section id="users" class="page">
+            <div class="flex justify-between items-center mb-6">
+                <h2 class="text-2xl font-black">Users Management</h2>
+                <button onclick="openUserModal()" class="bg-indigo-600 text-white px-6 py-2 rounded-xl font-bold text-sm">+ Add Staff</button>
+            </div>
+            <div class="bg-white rounded-2xl border overflow-x-auto">
+                <table class="w-full text-left min-w-[500px]">
+                    <thead class="bg-slate-50 border-b text-[10px] font-black uppercase text-slate-400">
+                        <tr><th class="p-4">Full Name</th><th>Username</th><th>Action</th></tr>
+                    </thead>
+                    <tbody id="userTable"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <section id="reports" class="page">
+            <h2 class="text-2xl font-black mb-6">Reports</h2>
+            <div class="bg-white p-6 rounded-2xl border shadow-sm">
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+                    <input type="date" id="repDate" class="p-3 border rounded-xl text-xs font-bold">
+                    <button onclick="genDailyReport()" class="bg-indigo-600 text-white rounded-xl font-bold text-xs p-3">Run Daily Report</button>
+                </div>
+                <div id="repResult" class="text-sm"></div>
+            </div>
+        </section>
+
+        <section id="settings" class="page">
+            <h2 class="text-2xl font-black mb-6">Settings</h2>
+            <div class="max-w-xl bg-white p-8 rounded-[2rem] border">
+                <div class="space-y-4">
+                    <input type="text" id="sLogo" placeholder="Logo Link" class="w-full p-3 border rounded-xl">
+                    <input type="text" id="sName" placeholder="Shop Name" class="w-full p-3 border rounded-xl font-bold">
+                    <input type="text" id="sAddr" placeholder="Address" class="w-full p-3 border rounded-xl">
+                    <input type="text" id="sMob" placeholder="Contact" class="w-full p-3 border rounded-xl">
+                    <button onclick="confirmAction('Update Settings?', saveSettings)" class="w-full bg-indigo-600 text-white py-4 rounded-xl font-bold">SAVE CONFIG</button>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <div id="confirmModal" class="modal">
+        <div class="bg-white p-8 rounded-[2rem] w-80 text-center shadow-2xl">
+            <h4 class="font-black text-lg">Confirm?</h4>
+            <p id="confirmMsg" class="text-xs text-slate-500 my-4"></p>
+            <div class="flex gap-2">
+                <button onclick="closeConfirm()" class="flex-1 p-3 bg-slate-100 rounded-xl font-bold text-xs">NO</button>
+                <button id="confirmBtn" class="flex-1 p-3 bg-indigo-600 text-white rounded-xl font-bold text-xs">YES</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="itemModal" class="modal">
+        <div class="bg-white p-8 rounded-[2.5rem] w-full max-w-md m-4 shadow-2xl">
+            <h3 class="text-xl font-black mb-6">Item Editor</h3>
+            <input type="hidden" id="editItemId">
+            <div class="space-y-4">
+                <input type="text" id="miName" placeholder="Item Name" class="w-full p-3 bg-slate-50 border rounded-xl">
+                <input type="number" id="miRetail" placeholder="Retail Price" class="w-full p-3 bg-slate-50 border rounded-xl">
+                <input type="number" id="miWholesale" placeholder="Wholesale Price" class="w-full p-3 bg-slate-50 border rounded-xl">
+                <input type="number" id="miStock" placeholder="Initial Stock" class="w-full p-3 bg-slate-50 border rounded-xl">
+            </div>
+            <div class="flex gap-2 mt-8">
+                <button onclick="closeItemModal()" class="flex-1 p-3 bg-slate-100 rounded-xl font-bold">Cancel</button>
+                <button onclick="saveItem()" class="flex-1 p-3 bg-indigo-600 text-white rounded-xl font-bold">Save Item</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="userModal" class="modal">
+        <div class="bg-white p-8 rounded-[2.5rem] w-full max-w-md m-4 shadow-2xl">
+            <h3 class="text-xl font-black mb-6">User Editor</h3>
+            <input type="hidden" id="editUserId">
+            <div class="space-y-4">
+                <input type="text" id="uFull" placeholder="Full Name" class="w-full p-3 bg-slate-50 border rounded-xl">
+                <input type="text" id="uUser" placeholder="Username" class="w-full p-3 bg-slate-50 border rounded-xl">
+                <input type="password" id="uPass" placeholder="Password" class="w-full p-3 bg-slate-50 border rounded-xl">
+                <div id="permGrid" class="grid grid-cols-2 gap-2 text-[10px] font-bold p-2">
+                    <label><input type="checkbox" value="dashboard" checked> Dashboard</label>
+                    <label><input type="checkbox" value="billing" checked> Billing</label>
+                    <label><input type="checkbox" value="stock_check" checked> Stock Check</label>
+                    <label><input type="checkbox" value="items" checked> Item Mgmt</label>
+                    <label><input type="checkbox" value="price" checked> Price Mgmt</label>
+                    <label><input type="checkbox" value="stock_ctrl" checked> Stock Ctrl</label>
+                    <label><input type="checkbox" value="users" checked> Users</label>
+                    <label><input type="checkbox" value="reports" checked> Reports</label>
+                    <label><input type="checkbox" value="settings" checked> Settings</label>
+                </div>
+            </div>
+            <div class="flex gap-2 mt-6">
+                <button onclick="closeUserModal()" class="flex-1 p-3 bg-slate-100 rounded-xl font-bold">Cancel</button>
+                <button onclick="saveUser()" class="flex-1 p-3 bg-indigo-600 text-white rounded-xl font-bold">Save User</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const auth = JSON.parse(sessionStorage.getItem("pos_user") || "null");
+        if(!auth) window.location.href = "index.html";
+
+        const db = new Dexie("SwiftPOS_DB");
+        db.version(3).stores({
+            items: '++id, code, name, stock, retail, wholesale',
+            users: '++id, fullName, username, password, permissions',
+            sales: '++id, billNo, total, date, items_json',
+            config: 'id'
+        });
+
+        window.onload = async () => {
+            const cfg = await db.config.get(1);
+            if(cfg) {
+                document.getElementById('sideShopName').innerText = cfg.name;
+                if(cfg.logo) {
+                    const sl = document.getElementById('sideLogo');
+                    sl.src = cfg.logo; sl.classList.remove('hidden');
+                }
+            }
+            document.getElementById('userFullName').innerText = auth.fullName;
+            document.getElementById('userInitial').innerText = auth.fullName.charAt(0);
+            renderMenu();
+            showPage('dashboard');
+        };
+
+        function renderMenu() {
+            const menu = [
+                {id:'dashboard', n:'Dashboard', i:'📊'},
+                {id:'billing', n:'Billing', i:'🛒'},
+                {id:'stock_check', n:'Stock Check', i:'🔎'},
+                {id:'items', n:'Item Mgmt', i:'📦'},
+                {id:'price', n:'Price Mgmt', i:'💰'},
+                {id:'stock_ctrl', n:'Stock Control', i:'⚙️'},
+                {id:'users', n:'Staff', i:'👥'},
+                {id:'reports', n:'Reports', i:'📑'},
+                {id:'settings', n:'Settings', i:'🛠️'}
+            ];
+            document.getElementById('navLinks').innerHTML = menu.filter(m => auth.permissions.includes(m.id)).map(m => `
+                <button onclick="showPage('${m.id}')" data-nav="${m.id}" class="nav-btn w-full flex items-center gap-4 px-6 py-4 text-slate-400 font-bold transition rounded-2xl">
+                    <span>${m.i}</span><span class="text-[10px] uppercase">${m.n}</span>
+                </button>
+            `).join('');
+        }
+
+        function showPage(id) {
+            document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+            document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('nav-active'));
+            document.getElementById(id).classList.add('active');
+            document.querySelector(`[data-nav="${id}"]`)?.classList.add('nav-active');
+            
+            if(id === 'dashboard') loadDash();
+            if(id === 'items') renderItems();
+            if(id === 'users') renderUsers();
+            if(id === 'price') renderPriceTable();
+            if(id === 'billing') renderPOS();
+            if(id === 'stock_ctrl' || id === 'stock_check') loadSelectors();
+        }
+
+        // --- DASHBOARD ---
+        async function loadDash() {
+            const today = new Date().toLocaleDateString();
+            const sales = await db.sales.where("date").equals(today).toArray();
+            const items = await db.items.toArray();
+            const users = await db.users.toArray();
+            document.getElementById('dashTotal').innerText = "Rs. " + sales.reduce((a,b)=>a+b.total,0);
+            document.getElementById('dashItems').innerText = items.length;
+            document.getElementById('dashUsers').innerText = users.length;
+        }
+
+        // --- BILLING ---
+        let cart = [];
+        async function renderPOS() {
+            const q = document.getElementById('posSearch').value.toLowerCase();
+            const items = await db.items.toArray();
+            const filtered = items.filter(i => i.name.toLowerCase().includes(q) || i.code?.includes(q));
+            document.getElementById('posGrid').innerHTML = filtered.map(i => `
+                <div onclick="addToCart(${i.id})" class="bg-white p-3 rounded-2xl border hover:border-indigo-500 cursor-pointer text-center">
+                    <p class="text-[8px] font-bold text-slate-400">#${i.code || '00'}</p>
+                    <p class="text-xs font-black truncate">${i.name}</p>
+                    <p class="text-indigo-600 font-black text-xs">Rs.${i.retail}</p>
+                </div>
+            `).join('');
+        }
+        async function addToCart(id) {
+            const item = await db.items.get(id);
+            if(item.stock <= 0) return alert("Out of stock!");
+            const exists = cart.find(c => c.id === id);
+            if(exists) exists.qty++; else cart.push({...item, qty:1});
+            updateCart();
+        }
+        function updateCart() {
+            const total = cart.reduce((a,b)=>a+(b.retail*b.qty),0);
+            document.getElementById('cartItems').innerHTML = cart.map(i => `
+                <div class="flex justify-between items-center text-xs bg-slate-50 p-2 rounded-lg">
+                    <span>${i.name} (x${i.qty})</span>
+                    <button onclick="cart=cart.filter(x=>x.id!==${i.id});updateCart()" class="text-rose-500 font-bold">✕</button>
+                </div>
+            `).join('');
+            document.getElementById('posTotal').innerText = "Rs. " + total;
+        }
+        async function processSale() {
+            if(!cart.length) return;
+            const count = await db.sales.count();
+            const bNo = "BILL" + (count+1).toString().padStart(5,'0');
+            const total = cart.reduce((a,b)=>a+(b.retail*b.qty),0);
+            await db.sales.add({ billNo: bNo, total, date: new Date().toLocaleDateString(), items_json: JSON.stringify(cart) });
+            for(let i of cart) {
+                const item = await db.items.get(i.id);
+                await db.items.update(i.id, { stock: item.stock - i.qty });
+            }
+            alert("Sale Success: " + bNo);
+            cart = []; updateCart(); renderPOS();
+        }
+
+        // --- ITEM MGMT ---
+        async function renderItems() {
+            const list = await db.items.toArray();
+            document.getElementById('itemTable').innerHTML = list.map(i => `
+                <tr class="border-b text-xs">
+                    <td class="p-4 font-black">#${i.code || '00'}</td>
+                    <td class="font-bold">${i.name}</td>
+                    <td>Rs.${i.retail}</td>
+                    <td>${i.stock}</td>
+                    <td>
+                        <button onclick="editItem(${i.id})" class="text-indigo-600 mr-2 font-bold">Edit</button>
+                        <button onclick="confirmAction('Delete?', ()=>deleteItem(${i.id}))" class="text-rose-500 font-bold">Del</button>
+                    </td>
+                </tr>
+            `).join('');
+        }
+        function openItemModal() { document.getElementById('editItemId').value=""; document.getElementById('itemModal').classList.add('active'); }
+        function closeItemModal() { document.getElementById('itemModal').classList.remove('active'); }
+        async function saveItem() {
+            const id = document.getElementById('editItemId').value;
+            const data = {
+                name: document.getElementById('miName').value,
+                retail: parseFloat(document.getElementById('miRetail').value) || 0,
+                wholesale: parseFloat(document.getElementById('miWholesale').value) || 0,
+                stock: parseFloat(document.getElementById('miStock').value) || 0
+            };
+            if(id) await db.items.update(parseInt(id), data);
+            else {
+                const count = await db.items.count();
+                data.code = (count+1).toString().padStart(5,'0');
+                await db.items.add(data);
+            }
+            closeItemModal(); renderItems();
+        }
+        async function editItem(id) {
+            const i = await db.items.get(id);
+            document.getElementById('editItemId').value = i.id;
+            document.getElementById('miName').value = i.name;
+            document.getElementById('miRetail').value = i.retail;
+            document.getElementById('miWholesale').value = i.wholesale;
+            document.getElementById('miStock').value = i.stock;
+            document.getElementById('itemModal').classList.add('active');
+        }
+        async function deleteItem(id) { await db.items.delete(id); renderItems(); }
+
+        // --- PRICE MGMT ---
+        async function renderPriceTable() {
+            const list = await db.items.toArray();
+            document.getElementById('priceTable').innerHTML = list.map(i => `
+                <tr class="border-b text-xs">
+                    <td class="p-4 font-bold">${i.name}</td>
+                    <td><input id="pr-${i.id}" type="number" value="${i.retail}" class="border rounded p-1 w-20"></td>
+                    <td><input id="pw-${i.id}" type="number" value="${i.wholesale}" class="border rounded p-1 w-20"></td>
+                    <td><button onclick="saveNewPrice(${i.id})" class="bg-indigo-600 text-white px-3 py-1 rounded">Save</button></td>
+                </tr>
+            `).join('');
+        }
+        async function saveNewPrice(id) {
+            const r = parseFloat(document.getElementById('pr-'+id).value);
+            const w = parseFloat(document.getElementById('pw-'+id).value);
+            await db.items.update(id, { retail: r, wholesale: w });
+            alert("Price Saved");
+        }
+
+        // --- USER MGMT ---
+        async function renderUsers() {
+            const list = await db.users.toArray();
+            document.getElementById('userTable').innerHTML = list.map(u => `
+                <tr class="border-b text-xs">
+                    <td class="p-4 font-bold">${u.fullName}</td>
+                    <td>@${u.username}</td>
+                    <td>
+                        <button onclick="editUser(${u.id})" class="text-indigo-600 font-bold mr-2">Edit</button>
+                        ${u.username!=='admin' ? `<button onclick="confirmAction('Delete User?', ()=>deleteUser(${u.id}))" class="text-rose-500 font-bold">Del</button>` : ''}
+                    </td>
+                </tr>
+            `).join('');
+        }
+        function openUserModal() { document.getElementById('editUserId').value=""; document.getElementById('userModal').classList.add('active'); }
+        function closeUserModal() { document.getElementById('userModal').classList.remove('active'); }
+        async function saveUser() {
+            const id = document.getElementById('editUserId').value;
+            const data = {
+                fullName: document.getElementById('uFull').value,
+                username: document.getElementById('uUser').value,
+                password: document.getElementById('uPass').value,
+                permissions: Array.from(document.querySelectorAll('#permGrid input:checked')).map(c=>c.value)
+            };
+            if(id) await db.users.update(parseInt(id), data);
+            else await db.users.add(data);
+            closeUserModal(); renderUsers();
+        }
+        async function editUser(id) {
+            const u = await db.users.get(id);
+            document.getElementById('editUserId').value = u.id;
+            document.getElementById('uFull').value = u.fullName;
+            document.getElementById('uUser').value = u.username;
+            document.getElementById('uPass').value = u.password;
+            document.getElementById('userModal').classList.add('active');
+        }
+        async function deleteUser(id) { await db.users.delete(id); renderUsers(); }
+
+        // --- STOCK CONTROL ---
+        async function loadSelectors() {
+            const items = await db.items.toArray();
+            const h = items.map(i => `<option value="${i.id}">${i.name}</option>`).join('');
+            document.getElementById('ctrlItem').innerHTML = h;
+            document.getElementById('checkItemSelect').innerHTML = `<option value="">-- Select Item --</option>` + h;
+        }
+        async function showLevel() {
+            const id = document.getElementById('checkItemSelect').value;
+            if(!id) return;
+            const item = await db.items.get(parseInt(id));
+            document.getElementById('levelBox').classList.remove('hidden');
+            document.getElementById('levelVal').innerText = item.stock;
+        }
+        async function saveStockCtrl() {
+            const id = parseInt(document.getElementById('ctrlItem').value);
+            const qty = parseFloat(document.getElementById('ctrlQty').value) || 0;
+            const item = await db.items.get(id);
+            await db.items.update(id, { stock: item.stock + qty });
+            alert("Inventory Updated");
+            document.getElementById('ctrlQty').value = "";
+        }
+
+        // --- SETTINGS ---
+        async function saveSettings() {
+            const data = { id: 1, logo: document.getElementById('sLogo').value, name: document.getElementById('sName').value, address: document.getElementById('sAddr').value, mobile: document.getElementById('sMob').value };
+            await db.config.put(data);
+            alert("Settings Saved - Reloading...");
+            location.reload();
+        }
+
+        // --- CONFIRM SYSTEM ---
+        let pendingAction = null;
+        function confirmAction(msg, action) {
+            document.getElementById('confirmMsg').innerText = msg;
+            document.getElementById('confirmModal').classList.add('active');
+            pendingAction = action;
+        }
+        function closeConfirm() { document.getElementById('confirmModal').classList.remove('active'); }
+        document.getElementById('confirmBtn').onclick = () => { if(pendingAction) pendingAction(); closeConfirm(); };
+    </script>
+</body>
+</html>

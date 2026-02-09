@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login | SwiftPOS SL</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/dexie/dist/dexie.js"></script>
+    <style>
+        body { background: radial-gradient(circle at top left, #f8fafc, #e2e8f0); }
+    </style>
+</head>
+<body class="h-screen flex items-center justify-center p-4">
+    <div class="bg-white/80 backdrop-blur-xl p-8 md:p-12 rounded-[3rem] shadow-2xl w-full max-w-md border border-white">
+        <div class="text-center mb-10">
+            <img id="loginLogo" src="" class="h-16 mx-auto mb-4 hidden">
+            <h2 id="loginShopName" class="text-4xl font-black text-slate-800 leading-tight mb-2">SwiftPOS SL</h2>
+            <div class="h-1 w-20 bg-indigo-600 mx-auto rounded-full"></div>
+        </div>
+        
+        <div class="space-y-4">
+            <div class="relative">
+                <input type="text" id="u" placeholder="Username" class="w-full p-4 bg-white border border-slate-200 rounded-2xl outline-none focus:ring-2 ring-indigo-500 transition">
+            </div>
+            <div class="relative">
+                <input type="password" id="p" placeholder="Password" class="w-full p-4 bg-white border border-slate-200 rounded-2xl outline-none focus:ring-2 ring-indigo-500 transition">
+            </div>
+            <button onclick="handleLogin()" class="w-full bg-indigo-600 text-white py-4 rounded-2xl font-black shadow-lg shadow-indigo-200 hover:bg-indigo-700 active:scale-95 transition">SIGN IN</button>
+        </div>
+        <p id="err" class="text-rose-500 text-center text-xs mt-6 font-bold"></p>
+    </div>
+
+    <script>
+        const db = new Dexie("SwiftPOS_DB");
+        db.version(3).stores({
+            items: '++id, code, name, stock, retail, wholesale',
+            users: '++id, fullName, username, password, permissions',
+            sales: '++id, billNo, total, date',
+            config: 'id'
+        });
+
+        async function initLogin() {
+            const cfg = await db.config.get(1);
+            if(cfg) {
+                document.getElementById('loginShopName').innerText = cfg.name;
+                if(cfg.logo) {
+                    const img = document.getElementById('loginLogo');
+                    img.src = cfg.logo;
+                    img.classList.remove('hidden');
+                }
+            }
+            
+            const adminExists = await db.users.where("username").equals("admin").first();
+            if(!adminExists) {
+                await db.users.add({
+                    fullName: "System Admin",
+                    username: "admin",
+                    password: "123",
+                    permissions: ["dashboard","billing","stock_check","items","price","stock_ctrl","users","reports","settings"]
+                });
+            }
+        }
+        initLogin();
+
+        async function handleLogin() {
+            const u = document.getElementById('u').value;
+            const p = document.getElementById('p').value;
+            const user = await db.users.where("username").equals(u).first();
+
+            if(user && user.password === p) {
+                sessionStorage.setItem("pos_user", JSON.stringify(user));
+                window.location.href = "system.html";
+            } else {
+                document.getElementById('err').innerText = "❌ Invalid Credentials";
+            }
+        }
+    </script>
+</body>
+</html>
